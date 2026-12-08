@@ -1,9 +1,10 @@
 @ECHO OFF
 REM /*********************************************************************************************************//**
 REM * @file    srec_make_combo.bat
-REM * @version $Rev:: 527          $
-REM * @date    $Date:: 2026-03-31 #$
+REM * @version $Rev:: 688          $
+REM * @date    $Date:: 2026-10-28 #$
 REM * @brief   Add CRC checksum into hex and binary and encrypt AP image.
+REM * @Notice  This file is different with the template of Firmware Library. !! MUST CHECK AFTER SYNC !!
 REM *************************************************************************************************************
 REM * @attention
 REM *
@@ -37,17 +38,21 @@ REM     MODE        : -           -                            (*1)            S
 REM     OUTPUT_NAME : @L          ${BuildArtifactFileBaseName} (*2)            Build output name
 REM     IC_NAME     : $D          ${IC_NAME}                   (*3)            IC name
 REM     KEIL_PATH   : "$J"        -                            (*4)            Keil include path for locate fromelf 
+REM     TOOLCHAIN_DIR: -          $(ToolChainDir)              (*5)            emStudiov4 GCC bin path (for readelf)
 REM
 REM     Note:
-REM     *1. keil, keilgnu, ht32ide 
+REM     *1. keil, keilgnu, ht32ide, iar, em4, vsc
 REM     *2. HT32, IAP, or IAP_AP
 REM     *3. HT32F52352 or 52352
-REM     *4. C:\Keil\ARM\ARMCC\include" or "C:\Keil\ARM\ARMCLANG\include" or "C:\Keil\ARM\Inc"  
+REM     *4. C:\Keil\ARM\ARMCC\include" or "C:\Keil\ARM\ARMCLANG\include" or "C:\Keil\ARM\Inc"
 REM
 REM   Start Path:
 REM     Keil       : __CODE_TYPE__\__APP_NAME__\__CODE_NAME__\__MDK_ARMTYPE__\
 REM     Keil + GNU : __CODE_TYPE__\__APP_NAME__\__CODE_NAME__\GNU_ARM\
+REM     IAR        : __CODE_TYPE__\__APP_NAME__\__CODE_NAME__\EWARMv8\  (or EWARM\)
+REM     emStudiov4 : __CODE_TYPE__\__APP_NAME__\__CODE_NAME__\emStudiov4\
 REM     HT32-IDE   : __CODE_TYPE__\__APP_NAME__\__CODE_NAME__\HT32-IDE\__PROJECT_NAME__\HT32\
+REM     VSCode     : __CODE_TYPE__\__APP_NAME__\__CODE_NAME__\HT32_VSCode\__PROJECT_NAME__\
 REM
 REM [Example - Keil]
 REM   Command:
@@ -60,6 +65,26 @@ REM   Start Path:
 REM     example\GPIO\Input\GNU_ARM\
 REM     example\GPIO\Input\MDK_ARMv5\
 REM     application\IAP_HID\IAP_HID_III\MDK_ARMv537\
+REM
+REM [Example - IAR]
+REM   Command (IAR post-build, run from EWARMv8\):
+REM     cmd /c "$PROJ_DIR$\..\Tools\srec_make_combo.bat" iar $TARGET_BNAME$ $PROJ_FNAME$
+REM     ..\Tools\srec_make_combo.bat iar HT32 HT32F52367
+REM     ..\Tools\srec_make_combo.bat iar HT32 52367
+REM
+REM   Start Path:
+REM     example\GPIO\Input\EWARMv8\
+REM     SafetyTest_Example\EWARMv8\
+REM
+REM [Example - emStudiov4]
+REM   Command (emStudiov4 post-build, run from emStudiov4\):
+REM     cmd /c "$(ProjectDir)\..\Tools\srec_make_combo.bat" em4 HT32 $(ProjectName) "$(ToolChainDir)"
+REM     ..\Tools\srec_make_combo.bat em4 HT32 HT32F52367
+REM     ..\Tools\srec_make_combo.bat em4 HT32 52367
+REM
+REM   Start Path:
+REM     example\GPIO\Input\emStudiov4\
+REM     SafetyTest_Example\emStudiov4\
 REM
 REM [Example - HT32-IDE]
 REM   Command:
@@ -88,12 +113,14 @@ SET CMP_RESULT=0
 SET SHOW_CRC_CHECK_MSG=0
 SET HEX_ENCODE=0
 SET AP_ENCRYPT=0
+SET AP_TPMAKER=0
 SET AP_SINGLE_BIN=0
+SET CRC32=0
 
 IF %VAR_MODE% EQU keil (
 SET IN_PROJECT_PATH=
 SET IN_OBJ_PATH=Obj
-SET TOOL_PATH=..\_Tools
+SET TOOL_PATH=..\Tools
 
 SET IN_FILE_AXFELF=%VAR_OUTPUT_NAME%.axf
 SET IN_FILE_HEX=%VAR_OUTPUT_NAME%.hex
@@ -105,10 +132,62 @@ SET OUT_FILE_CRC_BIN=%VAR_OUTPUT_NAME%_CRC.bin
 SET LOAD_IAP_FILE=NULL
 )
 
+IF %VAR_MODE% EQU keilgnu (
+SET IN_PROJECT_PATH=
+SET IN_OBJ_PATH=HT32
+SET TOOL_PATH=..\Tools
+
+SET IN_FILE_AXFELF=%VAR_OUTPUT_NAME%.elf
+SET IN_FILE_HEX=%VAR_OUTPUT_NAME%.hex
+SET IN_FILE_BIN=%VAR_OUTPUT_NAME%.bin
+
+SET OUT_FILE_CRC_HEX=%VAR_OUTPUT_NAME%_CRC.hex
+SET OUT_FILE_CRC_BIN=%VAR_OUTPUT_NAME%_CRC.bin
+)
+
 IF %VAR_MODE% EQU ht32ide (
 SET IN_PROJECT_PATH=
 SET IN_OBJ_PATH=HT32
-SET TOOL_PATH=..\..\..\_Tools
+SET TOOL_PATH=..\..\..\Tools
+
+SET IN_FILE_AXFELF=%VAR_OUTPUT_NAME%.elf
+SET IN_FILE_HEX=%VAR_OUTPUT_NAME%.hex
+SET IN_FILE_BIN=%VAR_OUTPUT_NAME%.bin
+
+SET OUT_FILE_CRC_HEX=%VAR_OUTPUT_NAME%_CRC.hex
+SET OUT_FILE_CRC_BIN=%VAR_OUTPUT_NAME%_CRC.bin
+)
+
+IF %VAR_MODE% EQU iar (
+SET IN_PROJECT_PATH=
+SET IN_OBJ_PATH=Exe
+SET TOOL_PATH=..\Tools
+
+SET IN_FILE_AXFELF=%VAR_OUTPUT_NAME%.out
+SET IN_FILE_HEX=%VAR_OUTPUT_NAME%.hex
+SET IN_FILE_BIN=%VAR_OUTPUT_NAME%.bin
+
+SET OUT_FILE_CRC_HEX=%VAR_OUTPUT_NAME%_CRC.hex
+SET OUT_FILE_CRC_BIN=%VAR_OUTPUT_NAME%_CRC.bin
+)
+
+IF %VAR_MODE% EQU em4 (
+SET IN_PROJECT_PATH=
+SET IN_OBJ_PATH=Exe
+SET TOOL_PATH=..\Tools
+
+SET IN_FILE_AXFELF=%VAR_OUTPUT_NAME%.elf
+SET IN_FILE_HEX=%VAR_OUTPUT_NAME%.hex
+SET IN_FILE_BIN=%VAR_OUTPUT_NAME%.bin
+
+SET OUT_FILE_CRC_HEX=%VAR_OUTPUT_NAME%_CRC.hex
+SET OUT_FILE_CRC_BIN=%VAR_OUTPUT_NAME%_CRC.bin
+)
+
+IF %VAR_MODE% EQU vsc (
+SET IN_PROJECT_PATH=
+SET IN_OBJ_PATH=build
+SET TOOL_PATH=..\Tools
 
 SET IN_FILE_AXFELF=%VAR_OUTPUT_NAME%.elf
 SET IN_FILE_HEX=%VAR_OUTPUT_NAME%.hex
@@ -122,11 +201,31 @@ SET OUT_FILE_CRC_BIN=%VAR_OUTPUT_NAME%_CRC.bin
 REM Find the correct IC Name
 REM ==================================================================================================
 SET ICNAME=%VAR_IC_NAME%
+REM IAR $PROJ_FNAME$ (Project_52367.ewp) / em4 $(ProjectName)
+IF %VAR_MODE% EQU iar GOTO NORM_PROJ_NAME
+IF %VAR_MODE% EQU em4 GOTO NORM_PROJ_NAME
+GOTO SKIP_NORM_PROJ_NAME
+:NORM_PROJ_NAME
+FOR %%A IN ("%ICNAME%") DO SET "ICNAME=%%~nA"
+SET "ICNAME=%ICNAME:Project_=%"
+:SKIP_NORM_PROJ_NAME
 IF %VAR_MODE% EQU keil (
+SET IN_FULL_HEX=.\HT32\%ICNAME%\%IN_OBJ_PATH%\%IN_FILE_HEX%
+)
+IF %VAR_MODE% EQU keilgnu (
+SET IN_FULL_HEX=.\HT32\%ICNAME%\%IN_OBJ_PATH%\%IN_FILE_HEX%
+)
+IF %VAR_MODE% EQU iar (
+SET IN_FULL_HEX=.\HT32\%ICNAME%\%IN_OBJ_PATH%\%IN_FILE_HEX%
+)
+IF %VAR_MODE% EQU em4 (
 SET IN_FULL_HEX=.\HT32\%ICNAME%\%IN_OBJ_PATH%\%IN_FILE_HEX%
 )
 IF %VAR_MODE% EQU ht32ide (
 SET IN_FULL_HEX=..\..\Project_%ICNAME%%IN_PROJECT_PATH%\%IN_OBJ_PATH%\%IN_FILE_HEX%
+)
+IF %VAR_MODE% EQU vsc (
+FOR /D %%D IN (*) DO IF EXIST "%%D\%IN_OBJ_PATH%\%IN_FILE_HEX%" SET IN_FULL_HEX=%%D\%IN_OBJ_PATH%\%IN_FILE_HEX%
 )
 
 IF EXIST %IN_FULL_HEX% GOTO SKIP_NAME_PRCESS1
@@ -134,16 +233,40 @@ SET "ICNAME=%ICNAME:~-5%"
 IF %VAR_MODE% EQU keil (
 SET IN_FULL_HEX=.\HT32\%ICNAME%\%IN_OBJ_PATH%\%IN_FILE_HEX%
 )
+IF %VAR_MODE% EQU keilgnu (
+SET IN_FULL_HEX=.\HT32\%ICNAME%\%IN_OBJ_PATH%\%IN_FILE_HEX%
+)
+IF %VAR_MODE% EQU iar (
+SET IN_FULL_HEX=.\HT32\%ICNAME%\%IN_OBJ_PATH%\%IN_FILE_HEX%
+)
+IF %VAR_MODE% EQU em4 (
+SET IN_FULL_HEX=.\HT32\%ICNAME%\%IN_OBJ_PATH%\%IN_FILE_HEX%
+)
 IF %VAR_MODE% EQU ht32ide (
 SET IN_FULL_HEX=..\..\Project_%ICNAME%%IN_PROJECT_PATH%\%IN_OBJ_PATH%\%IN_FILE_HEX%
+)
+IF %VAR_MODE% EQU vsc (
+FOR /D %%D IN (*) DO IF EXIST "%%D\%IN_OBJ_PATH%\%IN_FILE_HEX%" SET IN_FULL_HEX=%%D\%IN_OBJ_PATH%\%IN_FILE_HEX%
 )
 IF EXIST %IN_FULL_HEX% GOTO SKIP_NAME_PRCESS1
 SET "ICNAME=%ICNAME:~-4%"
 IF %VAR_MODE% EQU keil (
 SET IN_FULL_HEX=.\HT32\%ICNAME%\%IN_OBJ_PATH%\%IN_FILE_HEX%
 )
+IF %VAR_MODE% EQU keilgnu (
+SET IN_FULL_HEX=.\HT32\%ICNAME%\%IN_OBJ_PATH%\%IN_FILE_HEX%
+)
+IF %VAR_MODE% EQU iar (
+SET IN_FULL_HEX=.\HT32\%ICNAME%\%IN_OBJ_PATH%\%IN_FILE_HEX%
+)
+IF %VAR_MODE% EQU em4 (
+SET IN_FULL_HEX=.\HT32\%ICNAME%\%IN_OBJ_PATH%\%IN_FILE_HEX%
+)
 IF %VAR_MODE% EQU ht32ide (
 SET IN_FULL_HEX=..\..\Project_%ICNAME%%IN_PROJECT_PATH%\%IN_OBJ_PATH%\%IN_FILE_HEX%
+)
+IF %VAR_MODE% EQU vsc (
+FOR /D %%D IN (*) DO IF EXIST "%%D\%IN_OBJ_PATH%\%IN_FILE_HEX%" SET IN_FULL_HEX=%%D\%IN_OBJ_PATH%\%IN_FILE_HEX%
 )
 IF EXIST %IN_FULL_HEX% GOTO SKIP_NAME_PRCESS1
 ECHO --------------------------------------------------------------------------------
@@ -173,8 +296,30 @@ ECHO LOAD !IN_FULL_PATH!\%OUT_FILE_CRC_HEX% > CRC_LOAD.ini
 IF !LOAD_IAP_FILE! NEQ NULL ECHO LOAD !LOAD_IAP_FILE! INCREMENTAL > IAP_LOAD.ini
 )
 
+IF %VAR_MODE% EQU keilgnu (
+SET IN_FULL_PATH=.\HT32\%ICNAME%\%IN_OBJ_PATH%
+SET LOAD_IAP_FILE=.\HT32\%ICNAME%\IAP\Obj\%LOAD_IAP_FILE%
+
+REM Write ini files for Keil+GNU
+REM ==================================================================================================
+ECHO LOAD !IN_FULL_PATH!\%OUT_FILE_CRC_HEX% > CRC_LOAD.ini
+IF !LOAD_IAP_FILE! NEQ NULL ECHO LOAD !LOAD_IAP_FILE! INCREMENTAL > IAP_LOAD.ini
+)
+
+IF %VAR_MODE% EQU iar (
+SET IN_FULL_PATH=.\HT32\%ICNAME%\%IN_OBJ_PATH%
+)
+
+IF %VAR_MODE% EQU em4 (
+SET IN_FULL_PATH=.\HT32\%ICNAME%\%IN_OBJ_PATH%
+)
+
 IF %VAR_MODE% EQU ht32ide (
 SET IN_FULL_PATH=.
+)
+
+IF %VAR_MODE% EQU vsc (
+FOR /D %%D IN (*) DO IF EXIST "%%D\!IN_OBJ_PATH!\!IN_FILE_HEX!" SET "IN_FULL_PATH=%%D\!IN_OBJ_PATH!"
 )
 
 REM Prepare the SREC tools
@@ -187,6 +332,11 @@ SET TMP_CRC=srec_make_crc.txt
 SET SREC_INFO=%TOOL_PATH%\SRecord\srec_info.exe
 SET SREC_CAT=%TOOL_PATH%\SRecord\srec_cat.exe
 SET SREC_CMP=%TOOL_PATH%\SRecord\srec_cmp.exe
+
+IF NOT EXIST !IN_FULL_PATH!\%IN_FILE_BIN% (
+ECHO Creating binary file from hex...
+%SREC_CAT% !IN_FULL_PATH!\%IN_FILE_HEX% -intel -o !IN_FULL_PATH!\%IN_FILE_BIN% -binary
+)
 
 REM Find the Image address
 REM ==================================================================================================
@@ -284,6 +434,57 @@ IF %BIN_OFFSET% EQU 1 SET AP_STB=%AP_ST2%
 
 REM Use SREC CAT to get CRC value, and write to output files
 REM ==================================================================================================
+IF %CRC32% EQU 1 (
+%SREC_CAT% %IN_FULL_PATH%\%IN_FILE_HEX% -intel -crop %AP_STA% %AP_END1% ^
+-exclude 0x%AP_ST2%28 0x%AP_ST2%2C 0x%AP_ST2%34 0x%AP_ST2%38 ^
+-fill 0xFF 0x!AP_ST2!28 0x!AP_ST2!29 ^
+-fill 0xFF 0x!AP_ST2!29 0x!AP_ST2!2a ^
+-fill 0xFF 0x!AP_ST2!2a 0x!AP_ST2!2b ^
+-fill 0xFF 0x!AP_ST2!2b 0x!AP_ST2!2c ^
+-fill 0xFF 0x!AP_ST2!34 0x!AP_ST2!35 ^
+-fill 0xFF 0x!AP_ST2!35 0x!AP_ST2!36 ^
+-fill 0xFF 0x!AP_ST2!36 0x!AP_ST2!37 ^
+-fill 0xFF 0x!AP_ST2!37 0x!AP_ST2!38 ^
+-CRC32_Little_Endian 0x10000000 -crop 0x10000000 0x10000004 -byte-swap 4 -o -hex-dump > %TMP_CRC%
+FOR /F "tokens=2 delims= " %%a in (%TMP_CRC%) do set CRCV1=%%a
+FOR /F "tokens=3 delims= " %%a in (%TMP_CRC%) do set CRCV2=%%a
+FOR /F "tokens=4 delims= " %%a in (%TMP_CRC%) do set CRCV3=%%a
+FOR /F "tokens=5 delims= " %%a in (%TMP_CRC%) do set CRCV4=%%a
+ECHO   CRC value             = 0x!CRCV1!!CRCV2!!CRCV3!!CRCV4!
+
+%SREC_CAT% %IN_FULL_PATH%\%IN_FILE_HEX% -intel -crop 0x0 0 ^
+-exclude 0x%AP_ST2%28 0x%AP_ST2%2C 0x%AP_ST2%34 0x%AP_ST2%38 ^
+-fill 0x!CRCV4! 0x!AP_ST2!28 0x!AP_ST2!29 ^
+-fill 0x!CRCV3! 0x!AP_ST2!29 0x!AP_ST2!2A ^
+-fill 0x!CRCV2! 0x!AP_ST2!2A 0x!AP_ST2!2B ^
+-fill 0x!CRCV1! 0x!AP_ST2!2B 0x!AP_ST2!2C ^
+-fill 0x!AP_0!  0x!AP_ST2!34 0x!AP_ST2!35 ^
+-fill 0x!AP_1!  0x!AP_ST2!35 0x!AP_ST2!36 ^
+-fill 0x!AP_2!  0x!AP_ST2!36 0x!AP_ST2!37 ^
+-fill 0x!AP_3!  0x!AP_ST2!37 0x!AP_ST2!38 ^
+-o !IN_FULL_PATH!\!OUT_FILE_CRC_HEX! -intel
+
+%SREC_CAT% %IN_FULL_PATH%\%IN_FILE_BIN% -binary ^
+-exclude 0x%AP_STB%28 0x%AP_STB%2C 0x%AP_STB%34 0x%AP_STB%38 ^
+-fill 0x!CRCV4! 0x!AP_STB!28 0x!AP_STB!29 ^
+-fill 0x!CRCV3! 0x!AP_STB!29 0x!AP_STB!2A ^
+-fill 0x!CRCV2! 0x!AP_STB!2A 0x!AP_STB!2B ^
+-fill 0x!CRCV1! 0x!AP_STB!2B 0x!AP_STB!2C ^
+-fill 0x!AP_0!  0x!AP_STB!34 0x!AP_STB!35 ^
+-fill 0x!AP_1!  0x!AP_STB!35 0x!AP_STB!36 ^
+-fill 0x!AP_2!  0x!AP_STB!36 0x!AP_STB!37 ^
+-fill 0x!AP_3!  0x!AP_STB!37 0x!AP_STB!38 ^
+-o !IN_FULL_PATH!\!OUT_FILE_CRC_BIN! -binary
+
+SET "AP_ST_A=0000000!AP_ST2!28"
+SET "AP_ST_A=!AP_ST_A:~-8!"
+SET "AP_ST_B=0000000!AP_ST2!34"
+SET "AP_ST_B=!AP_ST_B:~-8!"
+ECHO   0x!AP_ST_A!            = 0x!CRCV1!!CRCV2!!CRCV3!!CRCV4!
+ECHO   0x!AP_ST_B!            = 0x!AP_SAVE!
+ECHO   Output HEX file       = !IN_FULL_PATH!\!OUT_FILE_CRC_HEX!
+ECHO   Output Binary file    = !IN_FULL_PATH!\!OUT_FILE_CRC_BIN!
+) ELSE (
 %SREC_CAT% %IN_FULL_PATH%\%IN_FILE_HEX% -intel -crop %AP_STA% %AP_END1% ^
 -exclude 0x%AP_ST2%28 0x%AP_ST2%2C 0x%AP_ST2%34 0x%AP_ST2%38 ^
 -fill 0xFF 0x%AP_ST2%28 0x%AP_ST2%29 ^
@@ -297,40 +498,41 @@ REM ============================================================================
 -CRC16_Little_Endian 0x10000000 -XMODEM -crop 0x10000000 0x10000004 -byte-swap 4 -o -hex-dump > %TMP_CRC%
 FOR /F "tokens=2 delims= " %%a in (%TMP_CRC%) do set CRCV1=%%a
 FOR /F "tokens=3 delims= " %%a in (%TMP_CRC%) do set CRCV2=%%a
-ECHO   CRC value             = 0x%CRCV1%%CRCV2%
+ECHO   CRC value             = 0x!CRCV1!!CRCV2!
 
 %SREC_CAT% %IN_FULL_PATH%\%IN_FILE_HEX% -intel -crop 0x0 0 ^
 -exclude 0x%AP_ST2%28 0x%AP_ST2%2C 0x%AP_ST2%34 0x%AP_ST2%38 ^
--fill 0x%CRCV2% 0x%AP_ST2%28 0x%AP_ST2%29 ^
--fill 0x%CRCV1% 0x%AP_ST2%29 0x%AP_ST2%2a ^
--fill 0x0C      0x%AP_ST2%2a 0x%AP_ST2%2b ^
--fill 0x1A      0x%AP_ST2%2b 0x%AP_ST2%2c ^
--fill 0x%AP_0%  0x%AP_ST2%34 0x%AP_ST2%35 ^
--fill 0x%AP_1%  0x%AP_ST2%35 0x%AP_ST2%36 ^
--fill 0x%AP_2%  0x%AP_ST2%36 0x%AP_ST2%37 ^
--fill 0x%AP_3%  0x%AP_ST2%37 0x%AP_ST2%38 ^
+-fill 0x!CRCV2! 0x!AP_ST2!28 0x!AP_ST2!29 ^
+-fill 0x!CRCV1! 0x!AP_ST2!29 0x!AP_ST2!2a ^
+-fill 0x0C      0x!AP_ST2!2a 0x!AP_ST2!2b ^
+-fill 0x1A      0x!AP_ST2!2b 0x!AP_ST2!2c ^
+-fill 0x!AP_0!  0x!AP_ST2!34 0x!AP_ST2!35 ^
+-fill 0x!AP_1!  0x!AP_ST2!35 0x!AP_ST2!36 ^
+-fill 0x!AP_2!  0x!AP_ST2!36 0x!AP_ST2!37 ^
+-fill 0x!AP_3!  0x!AP_ST2!37 0x!AP_ST2!38 ^
 -o %IN_FULL_PATH%\%OUT_FILE_CRC_HEX% -intel
 
 %SREC_CAT% %IN_FULL_PATH%\%IN_FILE_BIN% -binary ^
 -exclude 0x%AP_STB%28 0x%AP_STB%2C 0x%AP_STB%34 0x%AP_STB%38 ^
--fill 0x%CRCV2% 0x%AP_STB%28 0x%AP_STB%29 ^
--fill 0x%CRCV1% 0x%AP_STB%29 0x%AP_STB%2a ^
--fill 0x0C      0x%AP_STB%2a 0x%AP_STB%2b ^
--fill 0x1A      0x%AP_STB%2b 0x%AP_STB%2c ^
--fill 0x%AP_0%  0x%AP_STB%34 0x%AP_STB%35 ^
--fill 0x%AP_1%  0x%AP_STB%35 0x%AP_STB%36 ^
--fill 0x%AP_2%  0x%AP_STB%36 0x%AP_STB%37 ^
--fill 0x%AP_3%  0x%AP_STB%37 0x%AP_STB%38 ^
+-fill 0x!CRCV2! 0x!AP_STB!28 0x!AP_STB!29 ^
+-fill 0x!CRCV1! 0x!AP_STB!29 0x!AP_STB!2a ^
+-fill 0x0C      0x!AP_STB!2a 0x!AP_STB!2b ^
+-fill 0x1A      0x!AP_STB!2b 0x!AP_STB!2c ^
+-fill 0x!AP_0!  0x!AP_STB!34 0x!AP_STB!35 ^
+-fill 0x!AP_1!  0x!AP_STB!35 0x!AP_STB!36 ^
+-fill 0x!AP_2!  0x!AP_STB!36 0x!AP_STB!37 ^
+-fill 0x!AP_3!  0x!AP_STB!37 0x!AP_STB!38 ^
 -o %IN_FULL_PATH%\%OUT_FILE_CRC_BIN% -binary
 
-SET "AP_ST_A=0000000%AP_ST2%28"
-SET "AP_ST_A=%AP_ST_A:~-8%"
-SET "AP_ST_B=0000000%AP_ST2%34"
-SET "AP_ST_B=%AP_ST_B:~-8%"
-ECHO   0x%AP_ST_A%            = 0x1A0C%CRCV1%%CRCV2%
-ECHO   0x%AP_ST_B%            = 0x%AP_SAVE%
-ECHO   Output HEX file       = %IN_FULL_PATH%\%OUT_FILE_CRC_HEX%
-ECHO   Output Binary file    = %IN_FULL_PATH%\%OUT_FILE_CRC_BIN%
+SET "AP_ST_A=0000000!AP_ST2!28"
+SET "AP_ST_A=!AP_ST_A:~-8!"
+SET "AP_ST_B=0000000!AP_ST2!34"
+SET "AP_ST_B=!AP_ST_B:~-8!"
+ECHO   0x!AP_ST_A!            = 0x1A0C!CRCV1!!CRCV2!
+ECHO   0x!AP_ST_B!            = 0x!AP_SAVE!
+ECHO   Output HEX file       = !IN_FULL_PATH!\!OUT_FILE_CRC_HEX!
+ECHO   Output Binary file    = !IN_FULL_PATH!\!OUT_FILE_CRC_BIN!
+)
 
 
 IF %VAR_MODE% NEQ ht32ide GOTO SKIP_ELF_MODIFY
@@ -352,6 +554,20 @@ set /a PATCH2=%FILE_OFFSET%+0x34
 COPY %IN_FILE_AXFELF% %IN_FILE_AXFELF%.bak >nul
 
 REM Watch out that PowerShell using the 'tmp' variable,  any use of the "set tmp=" may cause issues
+IF %CRC32% EQU 1 (
+powershell -nologo -command ^
+    "$f1 = '%IN_FILE_AXFELF%';" ^
+    "$b = [System.IO.File]::ReadAllBytes($f1);" ^
+    "$b[%PATCH1%+0] = 0x%CRCV4%;" ^
+    "$b[%PATCH1%+1] = 0x%CRCV3%;" ^
+    "$b[%PATCH1%+2] = 0x%CRCV2%;" ^
+    "$b[%PATCH1%+3] = 0x%CRCV1%;" ^
+    "$b[%PATCH2%+0] = 0x%AP_0%;" ^
+    "$b[%PATCH2%+1] = 0x%AP_1%;" ^
+    "$b[%PATCH2%+2] = 0x%AP_2%;" ^
+    "$b[%PATCH2%+3] = 0x%AP_3%;" ^
+    "[System.IO.File]::WriteAllBytes($f1, $b)"
+) ELSE (
 powershell -nologo -command ^
     "$f1 = '%IN_FILE_AXFELF%';" ^
     "$b = [System.IO.File]::ReadAllBytes($f1);" ^
@@ -364,11 +580,67 @@ powershell -nologo -command ^
     "$b[%PATCH2%+2] = 0x%AP_2%;" ^
     "$b[%PATCH2%+3] = 0x%AP_3%;" ^
     "[System.IO.File]::WriteAllBytes($f1, $b)"
+)
 
 ECHO --------------------------------------------------------------------------------
 ECHO Add CRC to %IN_FILE_AXFELF% OK. Backup file: %IN_FILE_AXFELF%.bak
 
 :SKIP_ELF_MODIFY
+
+
+IF %VAR_MODE% NEQ iar GOTO SKIP_OUT_MODIFY
+REM Modify OUT file, add CRC
+REM ==================================================================================================
+SET IELFDUMP=ielfdumparm.exe
+
+SET OUT_ELF_FILE=!IN_FULL_PATH!\%IN_FILE_AXFELF%
+for /f "tokens=4,5" %%a in ('""!IELFDUMP!" "!OUT_ELF_FILE!" 2^>nul | findstr /r /i "A0.*pbits""') do (
+    set ADDR=%%a
+    set OFFSET=%%b
+)
+
+REM echo [A0] File Offset: !OFFSET!, Addr: !ADDR!
+
+set /a FILE_OFFSET=!OFFSET!
+set /a PATCH1=!FILE_OFFSET!+0x28
+set /a PATCH2=!FILE_OFFSET!+0x34
+
+
+COPY "!OUT_ELF_FILE!" "!OUT_ELF_FILE!.bak" >nul
+
+REM Watch out that PowerShell using the 'tmp' variable,  any use of the "set tmp=" may cause issues
+IF %CRC32% EQU 1 (
+powershell -nologo -command ^
+    "$f1 = '!OUT_ELF_FILE!';" ^
+    "$b = [System.IO.File]::ReadAllBytes($f1);" ^
+    "$b[%PATCH1%+0] = 0x%CRCV4%;" ^
+    "$b[%PATCH1%+1] = 0x%CRCV3%;" ^
+    "$b[%PATCH1%+2] = 0x%CRCV2%;" ^
+    "$b[%PATCH1%+3] = 0x%CRCV1%;" ^
+    "$b[%PATCH2%+0] = 0x%AP_0%;" ^
+    "$b[%PATCH2%+1] = 0x%AP_1%;" ^
+    "$b[%PATCH2%+2] = 0x%AP_2%;" ^
+    "$b[%PATCH2%+3] = 0x%AP_3%;" ^
+    "[System.IO.File]::WriteAllBytes($f1, $b)"
+) ELSE (
+powershell -nologo -command ^
+    "$f1 = '!OUT_ELF_FILE!';" ^
+    "$b = [System.IO.File]::ReadAllBytes($f1);" ^
+    "$b[%PATCH1%+0] = 0x%CRCV2%;" ^
+    "$b[%PATCH1%+1] = 0x%CRCV1%;" ^
+    "$b[%PATCH1%+2] = 0x0C;" ^
+    "$b[%PATCH1%+3] = 0x1A;" ^
+    "$b[%PATCH2%+0] = 0x%AP_0%;" ^
+    "$b[%PATCH2%+1] = 0x%AP_1%;" ^
+    "$b[%PATCH2%+2] = 0x%AP_2%;" ^
+    "$b[%PATCH2%+3] = 0x%AP_3%;" ^
+    "[System.IO.File]::WriteAllBytes($f1, $b)"
+)
+
+ECHO --------------------------------------------------------------------------------
+ECHO Add CRC to !OUT_ELF_FILE! OK. Backup file: !OUT_ELF_FILE!.bak
+
+:SKIP_OUT_MODIFY
 
 
 REM Compare the CRC address by SREC CMP if CMP_RESULT=1
@@ -442,7 +714,7 @@ DEL /Q ".\%TABLE%" 1>> nul 2>&1
 
 :SKIP_HEX_ENCODE
 
-IF %AP_ENCRYPT% EQU 0 GOTO :eof
+IF %AP_ENCRYPT% EQU 0 GOTO SKIP_AP_ENCRYPT
 
 REM Check HTEncrypt32.exe is installed or not by confirm the PATH
 REM ==================================================================================================
@@ -470,7 +742,23 @@ IF %VAR_MODE% EQU keil (
 SET IN_FULL_PATH_BIN=%IN_FULL_PATH%\IAP_AP.axf.bin
 )
 
+IF %VAR_MODE% EQU keilgnu (
+SET IN_FULL_PATH_BIN=%IN_FULL_PATH%
+)
+
+IF %VAR_MODE% EQU iar (
+SET IN_FULL_PATH_BIN=%IN_FULL_PATH%
+)
+
+IF %VAR_MODE% EQU em4 (
+SET IN_FULL_PATH_BIN=%IN_FULL_PATH%
+)
+
 IF %VAR_MODE% EQU ht32ide (
+SET IN_FULL_PATH_BIN=%IN_FULL_PATH%
+)
+
+IF %VAR_MODE% EQU vsc (
 SET IN_FULL_PATH_BIN=%IN_FULL_PATH%
 )
 
@@ -511,7 +799,8 @@ REM ============================================================================
 COPY /Y %IN_FULL_PATH_BIN%\%IN_FILE_BIN% %IN_FULL_PATH_BIN%\%P_FILE_BIN% 1>> nul 2>&1
 HTEncrypt32.exe /s %IN_FULL_PATH_BIN%\%P_FILE_BIN% %ENCRYPT_KEY_PATH%\Encrypt_Key.bin %IN_FULL_PATH_BIN%\%E_FILE_BIN% > digest.txt
 
-FOR /F %%i in (.\digest.txt) do ECHO   Digest                = %%i
+FOR /F %%i in (.\digest.txt) do set digest=%%i
+ECHO   Digest                = %digest%
 ECHO --------------------------------------------------------------------------------
 
 COPY /Y "%IN_FULL_PATH_BIN%\%P_FILE_BIN%" "%MAKER_PATH%\%P_FILE_BIN2%" 1>> nul 2>&1
@@ -536,6 +825,54 @@ IF %AP_SINGLE_BIN% EQU 1 (
 ren .\HT32\%ICNAME%\%IN_OBJ_PATH%\IAP_AP.axf.bin IAP_AP.axf.bin.bak 1>> nul 2>&1
 )
 )
+
+:SKIP_AP_ENCRYPT
+
+REM Call the TinyProgrammerMaker
+REM ==================================================================================================
+IF %AP_TPMAKER% EQU 0 GOTO SKIP_AP_TPMAKER
+
+REM Check TinyProgrammerMakerIII.exe is installed or not by confirm the PATH
+REM ==================================================================================================
+where HTEncrypt32.exe 1>> nul 2>&1
+IF ERRORLEVEL 1 (
+    where TinyProgrammerMakerIII.exe 1>> nul 2>&1
+    IF ERRORLEVEL 1 (
+        ECHO --------------------------------------------------------------------------------
+        ECHO   !!!  ERROR:
+        ECHO   !!!    "HTEncrypt32.exe" or "TinyProgrammerMakerIII.exe" does not exist in PATH!
+        ECHO          Please install latest HT32 Tiny Programmer Maker.
+        ECHO          https://mcu.holtek.com.tw/ht32/tools/TPMakerIII
+        ECHO --------------------------------------------------------------------------------
+        exit /b 3
+    )
+)
+
+ECHO   Build the IAP EXE file ...
+ECHO   Please press "Make" button and select filename "....
+ECHO --------------------------------------------------------------------------------
+
+COPY /Y "%HOST_PATH%\TPMaker\setting_template.ini" "%HOST_PATH%\TPMaker\setting.ini" 1>> nul 2>&1
+
+set "file=%HOST_PATH%\TPMaker\setting.ini"
+set "search=_HT32_DIG"
+set "replace=%digest%"
+powershell -Command "(Get-Content '%file%') -replace '%search%', '%replace%' | Set-Content '%file%'"
+
+for /f "delims=" %%A in ('where TinyProgrammerMakerIII.exe 2^>nul') do (
+    set "INSTALLED_EXE=%%A"
+    set "INSTALLED_PATH=%%~dpA"
+)
+COPY /Y "%INSTALLED_EXE%" "%HOST_PATH%\TPMaker\" 1>> nul 2>&1
+COPY /Y "%INSTALLED_PATH%\AP2.EXE" "%HOST_PATH%\TPMaker\" 1>> nul 2>&1
+PUSHD %HOST_PATH%\TPMaker
+start "" /b "TinyProgrammerMakerIII.exe" "%SETTING_FILE%" <nul >nul 2>&1
+POPD
+
+:SKIP_AP_TPMAKER
+
+echo All the srec_make_combo.bat operation is success!....
+echo.
 
 REM ***************************************************************
 REM Get Address
