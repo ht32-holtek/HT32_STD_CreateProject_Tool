@@ -1,8 +1,8 @@
 @ECHO OFF
 REM /*********************************************************************************************************//**
 REM * @file    srec_make_combo.bat
-REM * @version $Rev:: 688          $
-REM * @date    $Date:: 2026-10-28 #$
+REM * @version $Rev:: 722          $
+REM * @date    $Date:: 2026-12-28 #$
 REM * @brief   Add CRC checksum into hex and binary and encrypt AP image.
 REM * @Notice  This file is different with the template of Firmware Library. !! MUST CHECK AFTER SYNC !!
 REM *************************************************************************************************************
@@ -99,10 +99,23 @@ REM     application\IAP_HID\IAP_HID_III\HT32-IDE\Project_52352_AP\HT32
 
 REM Prepare Variable
 REM ==================================================================================================
-SET VAR_MODE=%1
+SET VAR_MODE=%~1
 SET VAR_OUTPUT_NAME=%2
 SET VAR_IC_NAME=%3
 SET VAR_KEIL_PATH=%4
+SET NoDefaultCurrentDirectoryInExePath=
+
+REM Check the MODE parameter before any DEL, COPY, or external tool
+REM ==================================================================================================
+SET MODE_OK=
+FOR %%M IN (keil keilgnu ht32ide iar em4 vsc) DO IF "%VAR_MODE%" EQU "%%M" SET MODE_OK=1
+IF NOT DEFINED MODE_OK (
+ECHO --------------------------------------------------------------------------------
+ECHO   !!!  ERROR:
+ECHO   !!!    Unknown MODE "%VAR_MODE%". Supported MODE: keil, keilgnu, ht32ide, iar, em4, vsc.
+ECHO --------------------------------------------------------------------------------
+exit 1
+)
 
 REM Settings
 REM ==================================================================================================
@@ -143,6 +156,8 @@ SET IN_FILE_BIN=%VAR_OUTPUT_NAME%.bin
 
 SET OUT_FILE_CRC_HEX=%VAR_OUTPUT_NAME%_CRC.hex
 SET OUT_FILE_CRC_BIN=%VAR_OUTPUT_NAME%_CRC.bin
+
+SET LOAD_IAP_FILE=NULL
 )
 
 IF %VAR_MODE% EQU ht32ide (
@@ -209,72 +224,33 @@ GOTO SKIP_NORM_PROJ_NAME
 FOR %%A IN ("%ICNAME%") DO SET "ICNAME=%%~nA"
 SET "ICNAME=%ICNAME:Project_=%"
 :SKIP_NORM_PROJ_NAME
-IF %VAR_MODE% EQU keil (
-SET IN_FULL_HEX=.\HT32\%ICNAME%\%IN_OBJ_PATH%\%IN_FILE_HEX%
-)
-IF %VAR_MODE% EQU keilgnu (
-SET IN_FULL_HEX=.\HT32\%ICNAME%\%IN_OBJ_PATH%\%IN_FILE_HEX%
-)
-IF %VAR_MODE% EQU iar (
-SET IN_FULL_HEX=.\HT32\%ICNAME%\%IN_OBJ_PATH%\%IN_FILE_HEX%
-)
-IF %VAR_MODE% EQU em4 (
-SET IN_FULL_HEX=.\HT32\%ICNAME%\%IN_OBJ_PATH%\%IN_FILE_HEX%
-)
-IF %VAR_MODE% EQU ht32ide (
-SET IN_FULL_HEX=..\..\Project_%ICNAME%%IN_PROJECT_PATH%\%IN_OBJ_PATH%\%IN_FILE_HEX%
-)
-IF %VAR_MODE% EQU vsc (
-FOR /D %%D IN (*) DO IF EXIST "%%D\%IN_OBJ_PATH%\%IN_FILE_HEX%" SET IN_FULL_HEX=%%D\%IN_OBJ_PATH%\%IN_FILE_HEX%
-)
 
-IF EXIST %IN_FULL_HEX% GOTO SKIP_NAME_PRCESS1
-SET "ICNAME=%ICNAME:~-5%"
-IF %VAR_MODE% EQU keil (
-SET IN_FULL_HEX=.\HT32\%ICNAME%\%IN_OBJ_PATH%\%IN_FILE_HEX%
+REM Search path = FIND_PRE + IC name + FIND_POST  (Example: IC name = 52352)
+REM   keil, keilgnu : .\HT32\52352\AP\Obj
+REM   iar, em4      : .\HT32\52352\Exe
+REM   ht32ide       : ..\..\Project_52352_AP\HT32
+REM   vsc           : Project_52352_AP\build
+IF %VAR_MODE% EQU keil    SET "FIND_PRE=.\HT32\"        & SET "FIND_POST=\%IN_OBJ_PATH%"
+IF %VAR_MODE% EQU keilgnu SET "FIND_PRE=.\HT32\"        & SET "FIND_POST=\%IN_OBJ_PATH%"
+IF %VAR_MODE% EQU iar     SET "FIND_PRE=.\HT32\"        & SET "FIND_POST=\%IN_OBJ_PATH%"
+IF %VAR_MODE% EQU em4     SET "FIND_PRE=.\HT32\"        & SET "FIND_POST=\%IN_OBJ_PATH%"
+IF %VAR_MODE% EQU ht32ide SET "FIND_PRE=..\..\Project_" & SET "FIND_POST=%IN_PROJECT_PATH%\%IN_OBJ_PATH%"
+IF %VAR_MODE% EQU vsc     SET "FIND_PRE=Project_"       & SET "FIND_POST=%IN_PROJECT_PATH%\%IN_OBJ_PATH%"
+
+setlocal EnableDelayedExpansion
+IF EXIST "%FIND_PRE%!ICNAME!%FIND_POST%\%IN_FILE_HEX%" GOTO SKIP_NAME_PRCESS1
+IF /I "!ICNAME:~0,2!" EQU "HT" SET "ICNAME=!ICNAME:~4!"
+FOR /L %%I IN (1,1,8) DO (
+IF EXIST "%FIND_PRE%!ICNAME!%FIND_POST%\%IN_FILE_HEX%" GOTO SKIP_NAME_PRCESS1
+IF "!ICNAME:~0,1!" GTR "9" SET "ICNAME=!ICNAME:~1!"
 )
-IF %VAR_MODE% EQU keilgnu (
-SET IN_FULL_HEX=.\HT32\%ICNAME%\%IN_OBJ_PATH%\%IN_FILE_HEX%
-)
-IF %VAR_MODE% EQU iar (
-SET IN_FULL_HEX=.\HT32\%ICNAME%\%IN_OBJ_PATH%\%IN_FILE_HEX%
-)
-IF %VAR_MODE% EQU em4 (
-SET IN_FULL_HEX=.\HT32\%ICNAME%\%IN_OBJ_PATH%\%IN_FILE_HEX%
-)
-IF %VAR_MODE% EQU ht32ide (
-SET IN_FULL_HEX=..\..\Project_%ICNAME%%IN_PROJECT_PATH%\%IN_OBJ_PATH%\%IN_FILE_HEX%
-)
-IF %VAR_MODE% EQU vsc (
-FOR /D %%D IN (*) DO IF EXIST "%%D\%IN_OBJ_PATH%\%IN_FILE_HEX%" SET IN_FULL_HEX=%%D\%IN_OBJ_PATH%\%IN_FILE_HEX%
-)
-IF EXIST %IN_FULL_HEX% GOTO SKIP_NAME_PRCESS1
-SET "ICNAME=%ICNAME:~-4%"
-IF %VAR_MODE% EQU keil (
-SET IN_FULL_HEX=.\HT32\%ICNAME%\%IN_OBJ_PATH%\%IN_FILE_HEX%
-)
-IF %VAR_MODE% EQU keilgnu (
-SET IN_FULL_HEX=.\HT32\%ICNAME%\%IN_OBJ_PATH%\%IN_FILE_HEX%
-)
-IF %VAR_MODE% EQU iar (
-SET IN_FULL_HEX=.\HT32\%ICNAME%\%IN_OBJ_PATH%\%IN_FILE_HEX%
-)
-IF %VAR_MODE% EQU em4 (
-SET IN_FULL_HEX=.\HT32\%ICNAME%\%IN_OBJ_PATH%\%IN_FILE_HEX%
-)
-IF %VAR_MODE% EQU ht32ide (
-SET IN_FULL_HEX=..\..\Project_%ICNAME%%IN_PROJECT_PATH%\%IN_OBJ_PATH%\%IN_FILE_HEX%
-)
-IF %VAR_MODE% EQU vsc (
-FOR /D %%D IN (*) DO IF EXIST "%%D\%IN_OBJ_PATH%\%IN_FILE_HEX%" SET IN_FULL_HEX=%%D\%IN_OBJ_PATH%\%IN_FILE_HEX%
-)
-IF EXIST %IN_FULL_HEX% GOTO SKIP_NAME_PRCESS1
+setlocal DisableDelayedExpansion
 ECHO --------------------------------------------------------------------------------
 ECHO   !!!  ERROR:
 ECHO   !!!    Cannot find the correct IC Name, please check the IC_NAME parameter.
 ECHO --------------------------------------------------------------------------------
 REM exit will stop following script
-exit
+exit 1
 :SKIP_NAME_PRCESS1
 
 setlocal EnableDelayedExpansion
@@ -283,7 +259,7 @@ REM Prepare related settings
 REM ==================================================================================================
 IF %VAR_MODE% EQU keil (
 SET IN_FULL_PATH=.\HT32\%ICNAME%\%IN_OBJ_PATH%
-SET LOAD_IAP_FILE=.\HT32\%ICNAME%\IAP\Obj\%LOAD_IAP_FILE%
+IF "%LOAD_IAP_FILE%" NEQ "NULL" SET LOAD_IAP_FILE=.\HT32\%ICNAME%\IAP\Obj\%LOAD_IAP_FILE%
 
 REM Generate text file
 REM ==================================================================================================
@@ -298,7 +274,7 @@ IF !LOAD_IAP_FILE! NEQ NULL ECHO LOAD !LOAD_IAP_FILE! INCREMENTAL > IAP_LOAD.ini
 
 IF %VAR_MODE% EQU keilgnu (
 SET IN_FULL_PATH=.\HT32\%ICNAME%\%IN_OBJ_PATH%
-SET LOAD_IAP_FILE=.\HT32\%ICNAME%\IAP\Obj\%LOAD_IAP_FILE%
+IF "%LOAD_IAP_FILE%" NEQ "NULL" SET LOAD_IAP_FILE=.\HT32\%ICNAME%\IAP\Obj\%LOAD_IAP_FILE%
 
 REM Write ini files for Keil+GNU
 REM ==================================================================================================
@@ -319,7 +295,7 @@ SET IN_FULL_PATH=.
 )
 
 IF %VAR_MODE% EQU vsc (
-FOR /D %%D IN (*) DO IF EXIST "%%D\!IN_OBJ_PATH!\!IN_FILE_HEX!" SET "IN_FULL_PATH=%%D\!IN_OBJ_PATH!"
+SET "IN_FULL_PATH=Project_%ICNAME%%IN_PROJECT_PATH%\%IN_OBJ_PATH%"
 )
 
 REM Prepare the SREC tools
@@ -407,10 +383,10 @@ IF %VAR_MODE% EQU keil (
 IF %AP_SINGLE_BIN% EQU 1 (
 REM Binary File Process (Rename single IAP_AP.axf.bin to AP and move to IAP_AP.axf.bin\)
 REM ==================================================================================================
-del .\HT32\%ICNAME%\%IN_OBJ_PATH%\AP 1>> nul 2>&1
+IF DEFINED ICNAME IF DEFINED IN_OBJ_PATH del .\HT32\%ICNAME%\%IN_OBJ_PATH%\AP 1>> nul 2>&1
 ren .\HT32\%ICNAME%\%IN_OBJ_PATH%\IAP_AP.axf.bin AP 1>> nul 2>&1
-rmdir /s /q .\HT32\%ICNAME%\%IN_OBJ_PATH%\IAP_AP.axf.bin 1>> nul 2>&1
-rmdir /s /q .\HT32\%ICNAME%\%IN_OBJ_PATH%\IAP_AP.axf.bin.bak 1>> nul 2>&1
+IF DEFINED ICNAME IF DEFINED IN_OBJ_PATH rmdir /s /q .\HT32\%ICNAME%\%IN_OBJ_PATH%\IAP_AP.axf.bin 1>> nul 2>&1
+IF DEFINED ICNAME IF DEFINED IN_OBJ_PATH rmdir /s /q .\HT32\%ICNAME%\%IN_OBJ_PATH%\IAP_AP.axf.bin.bak 1>> nul 2>&1
 mkdir .\HT32\%ICNAME%\%IN_OBJ_PATH%\IAP_AP.axf.bin 1>> nul 2>&1
 move .\HT32\%ICNAME%\%IN_OBJ_PATH%\AP .\HT32\%ICNAME%\%IN_OBJ_PATH%\IAP_AP.axf.bin\AP 1>> nul 2>&1
 
@@ -418,7 +394,7 @@ REM Cat IAP.hex and AP.hex
 REM ==================================================================================================
 ren .\HT32\%ICNAME%\%IN_OBJ_PATH%\IAP_AP.hex AP.hex 1>> nul 2>&1
 %SREC_CAT% .\HT32\%ICNAME%\%IN_OBJ_PATH%\AP.hex -intel .\HT32\%ICNAME%\IAP\Obj\IAP.hex -intel -exclude %AP_STA% %AP_END1% -o .\HT32\%ICNAME%\%IN_OBJ_PATH%\IAP_AP.hex -intel
-del .\HT32\%ICNAME%\%IN_OBJ_PATH%\AP.hex 1>> nul 2>&1
+IF DEFINED ICNAME IF DEFINED IN_OBJ_PATH del .\HT32\%ICNAME%\%IN_OBJ_PATH%\AP.hex 1>> nul 2>&1
 )
 )
 
@@ -535,12 +511,12 @@ ECHO   Output Binary file    = !IN_FULL_PATH!\!OUT_FILE_CRC_BIN!
 )
 
 
-IF %VAR_MODE% NEQ ht32ide GOTO SKIP_ELF_MODIFY
+IF %VAR_MODE% NEQ ht32ide IF %VAR_MODE% NEQ vsc GOTO SKIP_ELF_MODIFY
 REM Modify ELF file, add CRC
 REM ==================================================================================================
 SET READELF=arm-none-eabi-readelf.exe
 
-for /f "tokens=5,6" %%a in ('%READELF% -S %IN_FILE_AXFELF% ^| findstr /r "\.isr_vector"') do (
+for /f "tokens=5,6" %%a in ('%READELF% -S %IN_FULL_PATH%\%IN_FILE_AXFELF% ^| findstr /r "\.isr_vector"') do (
     set ADDR=%%a
     set OFFSET=%%b
 )
@@ -551,12 +527,12 @@ set /a FILE_OFFSET=0x%OFFSET%
 set /a PATCH1=%FILE_OFFSET%+0x28
 set /a PATCH2=%FILE_OFFSET%+0x34
 
-COPY %IN_FILE_AXFELF% %IN_FILE_AXFELF%.bak >nul
+COPY %IN_FULL_PATH%\%IN_FILE_AXFELF% %IN_FULL_PATH%\%IN_FILE_AXFELF%.bak >nul
 
 REM Watch out that PowerShell using the 'tmp' variable,  any use of the "set tmp=" may cause issues
 IF %CRC32% EQU 1 (
 powershell -nologo -command ^
-    "$f1 = '%IN_FILE_AXFELF%';" ^
+    "$f1 = '%IN_FULL_PATH%\%IN_FILE_AXFELF%';" ^
     "$b = [System.IO.File]::ReadAllBytes($f1);" ^
     "$b[%PATCH1%+0] = 0x%CRCV4%;" ^
     "$b[%PATCH1%+1] = 0x%CRCV3%;" ^
@@ -569,7 +545,7 @@ powershell -nologo -command ^
     "[System.IO.File]::WriteAllBytes($f1, $b)"
 ) ELSE (
 powershell -nologo -command ^
-    "$f1 = '%IN_FILE_AXFELF%';" ^
+    "$f1 = '%IN_FULL_PATH%\%IN_FILE_AXFELF%';" ^
     "$b = [System.IO.File]::ReadAllBytes($f1);" ^
     "$b[%PATCH1%+0] = 0x%CRCV2%;" ^
     "$b[%PATCH1%+1] = 0x%CRCV1%;" ^
@@ -583,7 +559,7 @@ powershell -nologo -command ^
 )
 
 ECHO --------------------------------------------------------------------------------
-ECHO Add CRC to %IN_FILE_AXFELF% OK. Backup file: %IN_FILE_AXFELF%.bak
+ECHO Add CRC to %IN_FULL_PATH%\%IN_FILE_AXFELF% OK. Backup file: %IN_FULL_PATH%\%IN_FILE_AXFELF%.bak
 
 :SKIP_ELF_MODIFY
 
@@ -663,10 +639,10 @@ ECHO   !!!  IMPORTANT:
 ECHO   !!!    Check if the AP Start/End Address (%AP_STA% ~ 0x%AP_END%) is reasonable.
 IF %SHOW_CRC_CHECK_MSG% EQU 1 ECHO   !!!    Search and set "#define IAP_CRC_CHECK_EN" as 1 to enable IAP CRC checking on boot (before start AP).
 
-DEL %TMP_SIZE_FILE% 1>> nul 2>&1
-DEL %TMP_ADDR1% 1>> nul 2>&1
-DEL %TMP_ADDR2% 1>> nul 2>&1
-DEL %TMP_CRC% 1>> nul 2>&1
+IF DEFINED TMP_SIZE_FILE DEL %TMP_SIZE_FILE% 1>> nul 2>&1
+IF DEFINED TMP_ADDR1 DEL %TMP_ADDR1% 1>> nul 2>&1
+IF DEFINED TMP_ADDR2 DEL %TMP_ADDR2% 1>> nul 2>&1
+IF DEFINED TMP_CRC DEL %TMP_CRC% 1>> nul 2>&1
 DEL CRC.hex 1>> nul 2>&1
 
 IF %HEX_ENCODE% EQU 0 GOTO SKIP_HEX_ENCODE
@@ -692,7 +668,7 @@ ECHO ---------------------------------------------------------------------------
 ECHO   !!!  ERROR:
 ECHO   !!!    Both "hex_encode.exe" and "Table.ini" must exist!
 ECHO --------------------------------------------------------------------------------
-DEL /Q ".\%TABLE%" 1>> nul 2>&1
+IF DEFINED TABLE DEL /Q ".\%TABLE%" 1>> nul 2>&1
 GOTO SKIP_HEX_ENCODE
 )
 
@@ -710,7 +686,7 @@ COPY /Y "%IN_FULL_PATH%\%OUTPUT_FILE%" "%IN_FULL_PATH%\%AP_FILE_BIN2%"  1>> nul 
 COPY /Y "%IN_FULL_PATH%\%OUTPUT_FILE%" "%TOOL_PATH%\%AP_FILE_BIN%"  1>> nul 2>&1
 COPY /Y "%IN_FULL_PATH%\%OUTPUT_FILE%" "%TOOL_PATH%\%AP_FILE_BIN2%"  1>> nul 2>&1
 
-DEL /Q ".\%TABLE%" 1>> nul 2>&1
+IF DEFINED TABLE DEL /Q ".\%TABLE%" 1>> nul 2>&1
 
 :SKIP_HEX_ENCODE
 
@@ -818,7 +794,7 @@ COPY /Y "%IN_FULL_PATH_BIN%\%E_FILE_BIN%" "%HOST_PATH%\%E_FILE_BIN2%" 1>> nul 2>
 COPY /Y "%IN_FULL_PATH_BIN%\%D_FILE_BIN%" "%HOST_PATH%\%D_FILE_BIN2%" 1>> nul 2>&1
 
 DEL /Q .\digest.txt 1>> nul 2>&1
-DEL /Q  %IN_FULL_PATH_BIN%\%IN_FILE_BIN% 1>> nul 2>&1
+IF DEFINED IN_FULL_PATH_BIN IF DEFINED IN_FILE_BIN DEL /Q  %IN_FULL_PATH_BIN%\%IN_FILE_BIN% 1>> nul 2>&1
 
 IF %VAR_MODE% EQU keil (
 IF %AP_SINGLE_BIN% EQU 1 (
